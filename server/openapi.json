@@ -1,0 +1,246 @@
+{
+  "openapi": "3.1.2",
+  "info": {
+    "title": "오즈 카페 API",
+    "version": "1.0.0",
+    "description": "성공은 { data }, 실패는 { error: { message } }"
+  },
+  "servers": [{ "url": "http://localhost:8081" }],
+  "tags": [
+    { "name": "menus", "description": "메뉴" },
+    { "name": "orders", "description": "주문 — 로그인 필요" },
+    { "name": "auth", "description": "회원가입 · 로그인 · 로그아웃" }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "summary": "서버 확인",
+        "responses": {
+          "200": { "description": "{ data: \"오즈 카페 API\" }" }
+        }
+      }
+    },
+    "/menus": {
+      "get": {
+        "tags": ["menus"],
+        "summary": "메뉴 목록 — ?max=4500이면 4500원 이하만",
+        "parameters": [
+          {
+            "name": "max", "in": "query",
+            "schema": { "type": "integer" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ data: [메뉴] } — 목록 전체를 Redis에 60초 동안 둠(max는 꺼낸 목록에서 거름)",
+            "headers": {
+              "X-Cache": {
+                "description": "MISS — MySQL에서 읽고 Redis에 둠, HIT — Redis에서 읽음",
+                "schema": { "type": "string", "enum": ["MISS", "HIT"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/menus/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": {
+        "tags": ["menus"],
+        "summary": "메뉴 하나 — 처음 읽으면 Redis에 60초 동안 둠",
+        "responses": {
+          "200": {
+            "description": "{ data: 메뉴 } — 메뉴를 고치면 그 캐시를 지움",
+            "headers": {
+              "X-Cache": {
+                "description": "MISS — MySQL에서 읽고 Redis에 둠, HIT — Redis에서 읽음",
+                "schema": { "type": "string", "enum": ["MISS", "HIT"] }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "tags": ["menus"],
+        "summary": "메뉴 값 고치기",
+        "description": "고치면 그 메뉴와 목록의 캐시를 지움",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "content": {
+            "application/json": { "example": { "price": 4200 } }
+          }
+        },
+        "responses": {
+          "200": { "description": "{ data: 고친 메뉴 }" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/menus/{id}/image": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "post": {
+        "tags": ["menus"],
+        "summary": "메뉴 사진 올리기 — png · jpg, 1MB까지",
+        "description": "사진 주소가 바뀌므로 그 메뉴와 목록의 캐시를 지움",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": { "type": "string", "format": "binary" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "{ data: 사진 주소가 바뀐 메뉴 }" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/orders": {
+      "get": {
+        "tags": ["orders"],
+        "summary": "내 주문 목록",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "{ data: [내 주문] }" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "tags": ["orders"],
+        "summary": "주문하기 — 합계는 서버가 메뉴 값으로 셈",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "content": {
+            "application/json": { "example": { "items": [3, 5] } }
+          }
+        },
+        "responses": {
+          "201": { "description": "{ data: 만든 주문 }" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/orders/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "delete": {
+        "tags": ["orders"],
+        "summary": "주문 취소 — 내 주문만",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "지움 — 본문 없음" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/auth/signup": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "회원가입 — 비밀번호는 8자 이상",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "email": "latte@example.com",
+                "password": "latte-cafe-2026",
+                "name": "라테"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "{ data: { id, email, name } }" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "로그인 — 15분 동안 5번 실패하면 429",
+        "description": "Redis에 세션(oz-cafe:session:세션 번호)을 1시간 동안 두고, 토큰에 id와 sid를 담음",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "email": "latte@example.com",
+                "password": "latte-cafe-2026"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "{ data: { token } } — 1시간" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "내 정보",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "{ data: { id, email, name } }" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "로그아웃 — Redis의 세션을 지움, 그 뒤 같은 토큰은 401",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "로그아웃함 — 본문 없음" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id", "in": "path", "required": true,
+        "schema": { "type": "integer" }
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "실패 — { error: { message } }",
+        "content": {
+          "application/json": {
+            "example": {
+              "error": { "message": "메뉴를 찾을 수 없습니다" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
